@@ -11,27 +11,16 @@
     </xsl:copy>
   </xsl:template>
 
-  <xsl:template match="core:parameter/core:array/core:type">
-    <xsl:variable name="paramName" select="../../@name"/>
-    <xsl:variable name="doc" select="../../../../core:doc"/>
-
+  <xsl:template match="core:constructor[@c:identifier='g_variant_new_strv' or
+                                       @c:identifier='g_variant_new_objv' or
+                                       @c:identifier='g_variant_new_bytestring_array']/core:parameters/core:parameter[@name='strv']/core:array/core:type">
+    <!-- These take a length argument, but if it is -1 the array must be
+         NULL-terminated, so the elements need to be nullable to allow a NULL
+         terminator. -->
     <xsl:copy>
-      <xsl:apply-templates select="@* | node()"/>
-      <xsl:if test="
-        $doc and (
-          contains($doc, concat('@', $paramName, ' is %NULL-terminated'))
-        )
-      ">
-        <xsl:attribute name="nullable">1</xsl:attribute>
-      </xsl:if>
-    </xsl:copy>
-  </xsl:template>
+      <xsl:attribute name="nullable">1</xsl:attribute>
 
-  <xsl:template match="core:array[@c:type='gchar**' and not(@zero-terminated)]">
-    <xsl:copy>
-      <xsl:attribute name="zero-terminated">1</xsl:attribute>
-
-      <xsl:copy-of select="@* | node()" />
+      <xsl:apply-templates select="@* | node()" />
     </xsl:copy>
   </xsl:template>
 
