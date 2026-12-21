@@ -99,3 +99,29 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # Nautilus is not in the GNOME SDK, so its bindings are tested against the
+  # distribution packages. The runner is pinned so that the version of the
+  # Nautilus GIR does not change underneath the fixes in gir-fixes.
+  nautilus:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnautilus-extension-dev xsltproc
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - name: Generate bindings
+        run: >
+          zig build codegen -Dmodules=Nautilus-4.1
+          -Dgir-files-path=/usr/share/gir-1.0
+          -Dgir-files-path=/usr/lib/x86_64-linux-gnu/gir-1.0
+      - name: Test bindings
+        run: |
+          cd zig-out/bindings
+          zig build test
