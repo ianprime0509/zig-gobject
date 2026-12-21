@@ -99,3 +99,50 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # GExiv2 is not in the GNOME SDK, so its bindings are tested against the
+  # distribution packages: 0.10 from Ubuntu, and 0.16 from Arch, since Ubuntu
+  # does not package it yet. They are separate jobs because both versions
+  # generate a module named gexiv20.
+  gexiv2-0_10:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgexiv2-dev xsltproc
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - name: Generate bindings
+        run: >
+          zig build codegen -Dmodules=GExiv2-0.10
+          -Dgir-files-path=/usr/share/gir-1.0
+          -Dgir-files-path=/usr/lib/x86_64-linux-gnu/gir-1.0
+      - name: Test bindings
+        run: |
+          cd zig-out/bindings
+          zig build test
+
+  gexiv2-0_16:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: pacman -Syu --noconfirm --needed git gexiv2 libxslt pkgconf
+      - name: Checkout
+        uses: actions/checkout@v3
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - name: Generate bindings
+        run: zig build codegen -Dmodules=GExiv2-0.16
+      - name: Test bindings
+        run: |
+          cd zig-out/bindings
+          zig build test
