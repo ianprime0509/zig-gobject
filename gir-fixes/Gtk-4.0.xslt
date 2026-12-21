@@ -14,4 +14,14 @@
   <xsl:template match="core:function[@c:identifier='gtk_ordering_from_cmpfunc']">
     <!-- https://github.com/ianprime0509/zig-gobject/issues/120 -->
   </xsl:template>
+
+  <!-- The out parameters of get_preedit_string may each be NULL. -->
+  <xsl:template match="core:class[@name='IMContext']/core:method[@name='get_preedit_string']/core:parameters/core:parameter |
+                       core:class[@name='IMContext']/core:virtual-method[@name='get_preedit_string']/core:parameters/core:parameter |
+                       core:record[@name='IMContextClass']/core:field[@name='get_preedit_string']/core:callback/core:parameters/core:parameter[@name!='context']">
+    <xsl:copy>
+      <xsl:attribute name="optional">1</xsl:attribute>
+      <xsl:apply-templates select="@* | node()" />
+    </xsl:copy>
+  </xsl:template>
 </xsl:stylesheet>
