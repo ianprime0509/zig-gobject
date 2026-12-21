@@ -11,6 +11,11 @@
     </xsl:copy>
   </xsl:template>
 
+  <!-- The pkg-config package is libnautilus-extension-4. -->
+  <xsl:template match="core:package[@name='libnautilus-extension']/@name">
+    <xsl:attribute name="name">libnautilus-extension-4</xsl:attribute>
+  </xsl:template>
+
   <!-- Nautilus passes a NULL list when nothing is selected. -->
   <xsl:template match="core:interface[@name='MenuProvider']/core:method[@name='get_file_items']/core:parameters/core:parameter[@name='files'] |
                        core:interface[@name='MenuProvider']/core:virtual-method[@name='get_file_items']/core:parameters/core:parameter[@name='files'] |
