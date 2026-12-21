@@ -18,7 +18,6 @@ const usage =
     \\      --gir-dir DIR                   Add a directory to the GIR search path
     \\      --gir-fixes-dir DIR             Add a directory to the GIR fixes search path
     \\      --output-dir DIR                Set the output directory
-    \\      --abi-test-output-dir DIR       Set the output directory for ABI tests
     \\      --dependency-file PATH          Generate a dependency file
     \\
 ;
@@ -62,7 +61,6 @@ pub fn main(init: std.process.Init) Allocator.Error!void {
     var bindings_dir_paths: std.ArrayList([]u8) = .empty;
     var extensions_dir_paths: std.ArrayList([]u8) = .empty;
     var maybe_output_dir_path: ?[]u8 = null;
-    var maybe_abi_test_output_dir_path: ?[]u8 = null;
     var maybe_dependency_file_path: ?[]u8 = null;
     var roots: std.ArrayList(gir.Include) = .empty;
 
@@ -90,9 +88,6 @@ pub fn main(init: std.process.Init) Allocator.Error!void {
             } else if (option.is(null, "output-dir")) {
                 const path = args.optionValue() orelse fatal("expected value for --output-dir", .{});
                 maybe_output_dir_path = try cli_arena.dupe(u8, path);
-            } else if (option.is(null, "abi-test-output-dir")) {
-                const path = args.optionValue() orelse fatal("expected value for --abi-test-output-dir", .{});
-                maybe_abi_test_output_dir_path = try cli_arena.dupe(u8, path);
             } else if (option.is(null, "dependency-file")) {
                 const path = args.optionValue() orelse fatal("expected value for --dependency-file", .{});
                 maybe_dependency_file_path = try cli_arena.dupe(u8, path);
@@ -165,20 +160,6 @@ pub fn main(init: std.process.Init) Allocator.Error!void {
             &diag,
         );
         diag.report("failed to translate source files", .{});
-    }
-
-    if (maybe_abi_test_output_dir_path) |abi_test_output_dir_path| {
-        var diag: Diagnostics = .{ .allocator = allocator };
-        defer diag.deinit();
-        try translate.createAbiTests(
-            allocator,
-            io,
-            repositories,
-            abi_test_output_dir_path,
-            &deps,
-            &diag,
-        );
-        diag.report("failed to create ABI tests", .{});
     }
 
     if (maybe_dependency_file_path) |dependency_file_path| {

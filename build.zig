@@ -278,7 +278,6 @@ pub fn build(b: *std.Build) void {
     codegen_exe_run.addPrefixedDirectoryArg("--bindings-dir=", b.path("binding-overrides"));
     codegen_exe_run.addPrefixedDirectoryArg("--extensions-dir=", b.path("extensions"));
     const bindings_dir = codegen_exe_run.addPrefixedOutputDirectoryArg("--output-dir=", "bindings");
-    codegen_exe_run.addPrefixedDirectoryArg("--abi-test-output-dir=", b.path("test/abi"));
     _ = codegen_exe_run.addPrefixedDepFileOutputArg("--dependency-file=", "codegen-deps");
     codegen_exe_run.addArgs(codegen_modules);
     // This is needed to tell Zig that the command run can be cached despite
