@@ -1362,7 +1362,7 @@ pub fn defineProperty(
                         options.nick orelse null,
                         options.blurb orelse null,
                         Data.getGObjectType(),
-                        @intFromEnum(options.default),
+                        @backingInt(options.default),
                         flags,
                     ),
                     .@"struct" => gobject.paramSpecFlags(
@@ -1763,7 +1763,7 @@ pub const Value = struct {
             };
         } else if (std.meta.hasFn(T, "getGObjectType")) {
             return switch (@typeInfo(T)) {
-                .@"enum" => @enumFromInt(value.getEnum()),
+                .@"enum" => @fromBackingInt(@intCast(value.getEnum())),
                 .@"struct" => @bitCast(value.getFlags()),
                 else => @compileError("cannot extract " ++ @typeName(T) ++ " from Value"),
             };
@@ -1826,7 +1826,7 @@ pub const Value = struct {
             };
         } else if (std.meta.hasFn(T, "getGObjectType")) {
             return switch (@typeInfo(T)) {
-                .@"enum" => @enumFromInt(value.getEnum()),
+                .@"enum" => @fromBackingInt(@intCast(value.getEnum())),
                 .@"struct" => @bitCast(value.getFlags()),
                 else => @compileError("cannot extract " ++ @typeName(T) ++ " from Value"),
             };
@@ -1889,7 +1889,7 @@ pub const Value = struct {
             }
         } else if (std.meta.hasFn(T, "getGObjectType")) {
             switch (@typeInfo(T)) {
-                .@"enum" => value.setEnum(@intFromEnum(contents)),
+                .@"enum" => value.setEnum(@backingInt(contents)),
                 .@"struct" => value.setFlags(@bitCast(contents)),
                 else => @compileError("cannot construct Value from " ++ @typeName(T)),
             }
@@ -1956,7 +1956,7 @@ pub const Value = struct {
             }
         } else if (std.meta.hasFn(T, "getGObjectType")) {
             switch (@typeInfo(T)) {
-                .@"enum" => value.setEnum(@intFromEnum(contents)),
+                .@"enum" => value.setEnum(@backingInt(contents)),
                 .@"struct" => value.setFlags(@bitCast(contents)),
                 else => @compileError("cannot construct Value from " ++ @typeName(T)),
             }
