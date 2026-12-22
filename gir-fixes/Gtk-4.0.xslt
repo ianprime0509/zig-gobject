@@ -24,4 +24,11 @@
       <xsl:apply-templates select="@* | node()" />
     </xsl:copy>
   </xsl:template>
+      
+  <xsl:template match="core:method[@c:identifier='gtk_application_set_accels_for_action']/core:parameters/core:parameter[@name='accels']/core:array[not(@zero-terminated)]">
+    <xsl:copy>
+      <xsl:attribute name="zero-terminated">1</xsl:attribute>
+      <xsl:apply-templates select="@* | node()" />
+    </xsl:copy>
+  </xsl:template>
 </xsl:stylesheet>
