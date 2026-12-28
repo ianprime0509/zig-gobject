@@ -21,13 +21,6 @@
     </xsl:copy>
   </xsl:template>
 
-  <xsl:template match="core:record[@name='WeakRef']/core:method[@name='get']/core:return-value">
-    <xsl:copy>
-      <xsl:attribute name="nullable">1</xsl:attribute>
-      <xsl:copy-of select="@* | node()"/>
-    </xsl:copy>
-  </xsl:template>
-
   <xsl:template match="core:class[@c:type='GParamSpec']/@glib:get-type |
                        core:class[@c:type='GParamSpecBoolean']/@glib:get-type |
                        core:class[@c:type='GParamSpecBoxed']/@glib:get-type |
