@@ -12,14 +12,6 @@
     </xsl:copy>
   </xsl:template>
 
-  <xsl:template match="core:return-value[core:doc[contains(text(),'or %NULL if')]] | core:parameter[core:doc[contains(text(),'%NULL to')]]">
-    <xsl:copy>
-      <xsl:attribute name="nullable">1</xsl:attribute>
-
-      <xsl:copy-of select="@* | node()" />
-    </xsl:copy>
-  </xsl:template>
-
   <xsl:template match="core:method[@c:identifier='g_io_module_load'] |
                        core:method[@c:identifier='g_io_module_unload'] |
                        core:function[@c:identifier='g_io_module_query']">
