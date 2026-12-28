@@ -58,79 +58,137 @@ fn findRepository(
             return error.FindFailed;
         };
     };
+    defer allocator.free(gir_path);
 
     const gir_fix_path = path: {
         const file_name = try std.fmt.allocPrint(allocator, "{s}-{s}.xslt", .{ include.name, include.version });
         defer allocator.free(file_name);
         break :path try findFile(allocator, io, gir_fixes_dir_paths, file_name);
     };
+    defer if (gir_fix_path) |fix_path| allocator.free(fix_path);
 
-    const max_gir_size = 50 * 1024 * 1024;
-    const gir_content = content: {
-        if (gir_fix_path) |fix_path| {
-            const xsltproc_result = std.process.run(allocator, io, .{
-                .argv = &.{ "xsltproc", fix_path, gir_path },
-                .stdout_limit = .limited(max_gir_size),
-                .expand_arg0 = .expand,
-            }) catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => |other| {
-                    try diag.add("failed to execute xsltproc {s}-{s}: {}", .{ include.name, include.version, other });
-                    return error.FindFailed;
-                },
-            };
-            errdefer allocator.free(xsltproc_result.stdout);
-            defer allocator.free(xsltproc_result.stderr);
-            switch (xsltproc_result.term) {
-                .exited => |status| if (status != 0) {
-                    try diag.add(
-                        "xsltproc {s}-{s} exited with non-zero status: {}; stderr:\n{s}",
-                        .{ include.name, include.version, status, xsltproc_result.stderr },
-                    );
-                    return error.FindFailed;
-                },
-                .signal => |signal| {
-                    try diag.add(
-                        "xsltproc {s}-{s} exited with signal: {}; stderr:\n{s}",
-                        .{ include.name, include.version, signal, xsltproc_result.stderr },
-                    );
-                    return error.FindFailed;
-                },
-                .stopped => |code| {
-                    try diag.add(
-                        "xsltproc {s}-{s} stopped with code: {}; stderr:\n{s}",
-                        .{ include.name, include.version, code, xsltproc_result.stderr },
-                    );
-                    return error.FindFailed;
-                },
-                .unknown => |code| {
-                    try diag.add(
-                        "xsltproc {s}-{s} terminated with unknown code: {}; stderr:\n{s}",
-                        .{ include.name, include.version, code, xsltproc_result.stderr },
-                    );
-                    return error.FindFailed;
-                },
-            }
-            break :content xsltproc_result.stdout;
-        } else {
-            break :content std.Io.Dir.cwd().readFileAlloc(io, gir_path, allocator, std.Io.Limit.limited(max_gir_size)) catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => |other| {
-                    try diag.add("failed to read GIR file '{s}': {}", .{ gir_path, other });
-                    return error.FindFailed;
-                },
-            };
-        }
-    };
+    const common_fix_path = try findFile(allocator, io, gir_fixes_dir_paths, "common.xslt");
+    defer if (common_fix_path) |fix_path| allocator.free(fix_path);
+
+    var fix_paths: std.ArrayList([]const u8) = .empty;
+    defer fix_paths.deinit(allocator);
+    if (gir_fix_path) |fix_path| try fix_paths.append(allocator, fix_path);
+    if (common_fix_path) |fix_path| try fix_paths.append(allocator, fix_path);
+
+    const gir_content = try applyGirFixes(allocator, io, gir_path, fix_paths.items, include, diag);
     defer allocator.free(gir_content);
 
-    return Repository.parse(allocator, gir_path, gir_fix_path, gir_content) catch |err| switch (err) {
+    return Repository.parse(allocator, gir_path, fix_paths.items, gir_content) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.InvalidGir => {
             try diag.add("failed to parse GIR file '{s}'", .{gir_path});
             return error.FindFailed;
         },
     };
+}
+
+/// Applies the given XSLT fixes to the GIR at `gir_path`, in order. When more
+/// than one fix is applied, the intermediate result is written to a temporary
+/// file so that the next `xsltproc` invocation can read it.
+fn applyGirFixes(
+    allocator: Allocator,
+    io: std.Io,
+    gir_path: []const u8,
+    fix_paths: []const []const u8,
+    include: Include,
+    diag: *Diagnostics,
+) ![]u8 {
+    const max_gir_size = 50 * 1024 * 1024;
+    var input_path: []const u8 = gir_path;
+    var gir_content: ?[]u8 = null;
+    errdefer if (gir_content) |content| allocator.free(content);
+
+    var temp_path: ?[]u8 = null;
+    defer if (temp_path) |path| {
+        std.Io.Dir.cwd().deleteFile(io, path) catch {};
+        allocator.free(path);
+    };
+
+    for (fix_paths) |fix_path| {
+        if (gir_content) |content| {
+            if (temp_path == null) {
+                temp_path = try std.fmt.allocPrint(allocator, ".translate-gir-{s}-{s}.tmp", .{ include.name, include.version });
+            }
+            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = temp_path.?, .data = content }) catch |err| {
+                try diag.add("failed to write temporary file '{s}': {}", .{ temp_path.?, err });
+                return error.FindFailed;
+            };
+            allocator.free(content);
+            gir_content = null;
+            input_path = temp_path.?;
+        }
+        gir_content = try runXsltproc(allocator, io, fix_path, input_path, include, diag);
+    }
+
+    if (gir_content) |content| return content;
+
+    return std.Io.Dir.cwd().readFileAlloc(io, gir_path, allocator, std.Io.Limit.limited(max_gir_size)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => |other| {
+            try diag.add("failed to read GIR file '{s}': {}", .{ gir_path, other });
+            return error.FindFailed;
+        },
+    };
+}
+
+fn runXsltproc(
+    allocator: Allocator,
+    io: std.Io,
+    fix_path: []const u8,
+    input_path: []const u8,
+    include: Include,
+    diag: *Diagnostics,
+) ![]u8 {
+    const max_gir_size = 50 * 1024 * 1024;
+    const xsltproc_result = std.process.run(allocator, io, .{
+        .argv = &.{ "xsltproc", fix_path, input_path },
+        .stdout_limit = .limited(max_gir_size),
+        .expand_arg0 = .expand,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => |other| {
+            try diag.add("failed to execute xsltproc {s}-{s}: {}", .{ include.name, include.version, other });
+            return error.FindFailed;
+        },
+    };
+    errdefer allocator.free(xsltproc_result.stdout);
+    defer allocator.free(xsltproc_result.stderr);
+    switch (xsltproc_result.term) {
+        .exited => |status| if (status != 0) {
+            try diag.add(
+                "xsltproc {s}-{s} exited with non-zero status: {}; stderr:\n{s}",
+                .{ include.name, include.version, status, xsltproc_result.stderr },
+            );
+            return error.FindFailed;
+        },
+        .signal => |signal| {
+            try diag.add(
+                "xsltproc {s}-{s} exited with signal: {}; stderr:\n{s}",
+                .{ include.name, include.version, signal, xsltproc_result.stderr },
+            );
+            return error.FindFailed;
+        },
+        .stopped => |code| {
+            try diag.add(
+                "xsltproc {s}-{s} stopped with code: {}; stderr:\n{s}",
+                .{ include.name, include.version, code, xsltproc_result.stderr },
+            );
+            return error.FindFailed;
+        },
+        .unknown => |code| {
+            try diag.add(
+                "xsltproc {s}-{s} terminated with unknown code: {}; stderr:\n{s}",
+                .{ include.name, include.version, code, xsltproc_result.stderr },
+            );
+            return error.FindFailed;
+        },
+    }
+    return xsltproc_result.stdout;
 }
 
 fn findFile(allocator: Allocator, io: std.Io, search_path: []const []const u8, file_name: []const u8) !?[]u8 {
@@ -152,7 +210,7 @@ const ns = struct {
 
 pub const Repository = struct {
     path: []const u8,
-    fix_path: ?[]const u8 = null,
+    fix_paths: []const []const u8 = &.{},
     includes: []const Include = &.{},
     packages: []const Package = &.{},
     c_includes: []const CInclude = &.{},
@@ -162,12 +220,12 @@ pub const Repository = struct {
     pub fn parse(
         allocator: Allocator,
         path: []const u8,
-        fix_path: ?[]const u8,
+        fix_paths: []const []const u8,
         content: []const u8,
     ) (error{InvalidGir} || Allocator.Error)!Repository {
         var static_reader: xml.Reader.Static = .init(allocator, content, .{});
         defer static_reader.deinit();
-        return parseXml(allocator, &static_reader.interface, path, fix_path) catch |err| switch (err) {
+        return parseXml(allocator, &static_reader.interface, path, fix_paths) catch |err| switch (err) {
             error.MalformedXml, error.InvalidGir => return error.InvalidGir,
             error.ReadFailed => unreachable,
             error.OutOfMemory => return error.OutOfMemory,
@@ -178,15 +236,15 @@ pub const Repository = struct {
         repository.arena.deinit();
     }
 
-    fn parseXml(allocator: Allocator, reader: *xml.Reader, path: []const u8, fix_path: ?[]const u8) !Repository {
+    fn parseXml(allocator: Allocator, reader: *xml.Reader, path: []const u8, fix_paths: []const []const u8) !Repository {
         try reader.skipProlog();
         if (!reader.elementNameNs().is(ns.core, "repository")) return error.InvalidGir;
-        const repository = try parseInternal(allocator, reader, path, fix_path);
+        const repository = try parseInternal(allocator, reader, path, fix_paths);
         try reader.skipDocument();
         return repository;
     }
 
-    fn parseInternal(a: Allocator, reader: *xml.Reader, path: []const u8, fix_path: ?[]const u8) !Repository {
+    fn parseInternal(a: Allocator, reader: *xml.Reader, path: []const u8, fix_paths: []const []const u8) !Repository {
         var arena = std.heap.ArenaAllocator.init(a);
         const allocator = arena.allocator();
 
@@ -218,7 +276,11 @@ pub const Repository = struct {
 
         return .{
             .path = try allocator.dupe(u8, path),
-            .fix_path = if (fix_path) |p| try allocator.dupe(u8, p) else null,
+            .fix_paths = paths: {
+                const copy = try allocator.alloc([]const u8, fix_paths.len);
+                for (fix_paths, copy) |fix_path, *p| p.* = try allocator.dupe(u8, fix_path);
+                break :paths copy;
+            },
             .includes = try includes.toOwnedSlice(allocator),
             .packages = try packages.toOwnedSlice(allocator),
             .c_includes = try c_includes.toOwnedSlice(allocator),

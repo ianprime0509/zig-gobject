@@ -216,7 +216,7 @@ pub const Dependencies = struct {
 
     pub fn addRepository(deps: *Dependencies, target: []const u8, repository: gir.Repository) Allocator.Error!void {
         try deps.add(target, &.{repository.path});
-        if (repository.fix_path) |fix_path| try deps.add(target, &.{fix_path});
+        for (repository.fix_paths) |fix_path| try deps.add(target, &.{fix_path});
     }
 
     pub fn write(deps: Dependencies, writer: *std.Io.Writer) std.Io.Writer.Error!void {
